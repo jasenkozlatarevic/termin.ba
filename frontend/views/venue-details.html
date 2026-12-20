@@ -19,7 +19,7 @@
             <article class="venue-card">
 
                 <div class="venue-image">
-                    <img id="venue-detail-image" src="static/fis-venue.jpg" alt="Nogometni teren FIS-a u Sarajevu">
+                    <img id="venue-detail-image" src="static/fis-venue.jpg" alt="Nogometni teren">
                 </div>
 
                 <div class="venue-info">
@@ -35,9 +35,15 @@
 
                     <p id="venue-detail-description"></p>
 
-                    <p><strong>Opening hours:</strong> To be confirmed</p>
+                    <p>
+                        <strong>Opening hours:</strong>
+                        <span id="venue-detail-opening-hours">To be confirmed</span>
+                    </p>
 
-                    <p><strong>Price:</strong> To be confirmed</p>
+                    <p>
+                        <strong>Price:</strong>
+                        <span id="venue-detail-price">To be confirmed</span>
+                    </p>
 
                     <a href="#reservations" class="btn btn-primary">
                         Book a Venue
@@ -56,10 +62,11 @@
 
         <section class="venue-reviews" aria-labelledby="reviews-heading">
             <h2 id="reviews-heading">Recenzije terena</h2>
-            <article class="review-item">
-                <h3>Primjer recenzije · ⭐⭐⭐⭐⭐</h3>
-                <p>Uredan teren i dobra lokacija. (Primjer statičnog sadržaja.)</p>
-            </article>
+
+            <div id="venue-reviews-list" aria-live="polite">
+                <p>Loading reviews...</p>
+            </div>
+
             <form id="review-form">
                 <div class="form-group">
                     <label for="review-rating">Ocjena</label>
@@ -92,3 +99,6 @@
     </div>
 
 </section>
+
+
+
