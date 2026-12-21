@@ -49,6 +49,10 @@ require_once __DIR__ . '/services/ReservationService.php';
 require_once __DIR__ . '/services/GameParticipantService.php';
 require_once __DIR__ . '/services/ReviewService.php';
 require_once __DIR__ . '/services/WeatherService.php';
+require_once __DIR__ . '/services/AuthService.php';
+require_once __DIR__ . '/middleware/AuthMiddleware.php';
+require_once __DIR__ . '/middleware/RoleMiddleware.php';
+require_once __DIR__ . '/middleware/LoggingMiddleware.php';
 
 // ==========================================
 // REGISTER SERVICES
@@ -66,7 +70,11 @@ Flight::register(
     'WeatherService',
     [$appConfig['weather']['api_key']]
 );
-
+Flight::register(
+    'auth_service',
+    'AuthService',
+    [$appConfig]
+);
 // ==========================================
 // HELPER FUNCTIONS
 // ==========================================
@@ -84,7 +92,8 @@ function getRequestData(): array
     return $data;
 }
 
-// Handle API errors
+
+ // Handle API errors
 function handleApiError(Throwable $e): void
 {
     if ($e instanceof InvalidArgumentException) {
@@ -94,6 +103,32 @@ function handleApiError(Throwable $e): void
     } else {
         $statusCode = 500;
     }
+
+    $logDirectory = __DIR__ . '/logs';
+
+    if (!is_dir($logDirectory)) {
+        mkdir($logDirectory, 0775, true);
+    }
+
+    $user = Flight::get('user');
+
+    $logData = [
+        'timestamp' => date('Y-m-d H:i:s'),
+        'method' => Flight::request()->method,
+        'route' => Flight::request()->url,
+        'user_id' => $user['id'] ?? null,
+        'role' => $user['role'] ?? 'guest',
+        'status' => $statusCode,
+        'message' => $statusCode === 500
+            ? 'Internal server or database error.'
+            : $e->getMessage()
+    ];
+
+    file_put_contents(
+        $logDirectory . '/error.log',
+        json_encode($logData, JSON_UNESCAPED_SLASHES) . PHP_EOL,
+        FILE_APPEND | LOCK_EX
+    );
 
     Flight::json([
         'status' => 'error',
@@ -114,6 +149,173 @@ Flight::route('GET /', function () {
         'message' => 'Termin.ba API is running!'
     ], 200);
 });
+
+
+
+// ==========================================
+// AUTHENTICATION ROUTES
+// ==========================================
+
+
+// POST /auth/register
+Flight::route('POST /auth/register', function () {
+    $logDirectory = __DIR__ . '/logs';
+
+    if (!is_dir($logDirectory)) {
+        mkdir($logDirectory, 0775, true);
+    }
+
+    try {
+        $data = getRequestData();
+
+        $result = Flight::auth_service()->register($data);
+
+        $logData = [
+            'timestamp' => date('Y-m-d H:i:s'),
+            'method' => 'POST',
+            'route' => '/auth/register',
+            'user_id' => $result['user']['id'] ?? null,
+            'role' => $result['user']['role'] ?? 'user',
+            'status' => 201,
+            'message' => 'Registration successful.'
+        ];
+
+        file_put_contents(
+            $logDirectory . '/info.log',
+            json_encode($logData, JSON_UNESCAPED_SLASHES) . PHP_EOL,
+            FILE_APPEND | LOCK_EX
+        );
+
+        Flight::json([
+            'status' => 'success',
+            'message' => 'Registration successful.',
+            'data' => $result
+        ], 201);
+
+    } catch (InvalidArgumentException $e) {
+        $logData = [
+            'timestamp' => date('Y-m-d H:i:s'),
+            'method' => 'POST',
+            'route' => '/auth/register',
+            'user_id' => null,
+            'role' => 'guest',
+            'status' => 400,
+            'message' => $e->getMessage()
+        ];
+
+        file_put_contents(
+            $logDirectory . '/error.log',
+            json_encode($logData, JSON_UNESCAPED_SLASHES) . PHP_EOL,
+            FILE_APPEND | LOCK_EX
+        );
+
+        Flight::json([
+            'status' => 'error',
+            'message' => $e->getMessage()
+        ], 400);
+
+    } catch (Throwable $e) {
+        error_log('Registration error: ' . $e->getMessage());
+
+        $logData = [
+            'timestamp' => date('Y-m-d H:i:s'),
+            'method' => 'POST',
+            'route' => '/auth/register',
+            'user_id' => null,
+            'role' => 'guest',
+            'status' => 500,
+            'message' => 'Registration failed.'
+        ];
+
+        file_put_contents(
+            $logDirectory . '/error.log',
+            json_encode($logData, JSON_UNESCAPED_SLASHES) . PHP_EOL,
+            FILE_APPEND | LOCK_EX
+        );
+
+        Flight::json([
+            'status' => 'error',
+            'message' => 'Registration failed.'
+        ], 500);
+    }
+});
+
+
+
+// POST /auth/login
+Flight::route('POST /auth/login', function () {
+    try {
+        $data = getRequestData();
+
+        $result = Flight::auth_service()->login($data);
+
+        Flight::json([
+            'status' => 'success',
+            'message' => 'Login successful.',
+            'data' => $result
+        ], 200);
+
+    } catch (RuntimeException $e) {
+        $logDirectory = __DIR__ . '/logs';
+
+        if (!is_dir($logDirectory)) {
+            mkdir($logDirectory, 0775, true);
+        }
+
+        $logData = [
+            'timestamp' => date('Y-m-d H:i:s'),
+            'method' => 'POST',
+            'route' => '/auth/login',
+            'user_id' => null,
+            'role' => 'guest',
+            'status' => 401,
+            'message' => 'Invalid email or password.'
+        ];
+
+        file_put_contents(
+            $logDirectory . '/error.log',
+            json_encode($logData, JSON_UNESCAPED_SLASHES) . PHP_EOL,
+            FILE_APPEND | LOCK_EX
+        );
+
+        Flight::json([
+            'status' => 'error',
+            'message' => 'Invalid email or password.'
+        ], 401);
+
+    } catch (Throwable $e) {
+        error_log('Login error: ' . $e->getMessage());
+
+        $logDirectory = __DIR__ . '/logs';
+
+        if (!is_dir($logDirectory)) {
+            mkdir($logDirectory, 0775, true);
+        }
+
+        $logData = [
+            'timestamp' => date('Y-m-d H:i:s'),
+            'method' => 'POST',
+            'route' => '/auth/login',
+            'user_id' => null,
+            'role' => 'guest',
+            'status' => 500,
+            'message' => 'Login failed.'
+        ];
+
+        file_put_contents(
+            $logDirectory . '/error.log',
+            json_encode($logData, JSON_UNESCAPED_SLASHES) . PHP_EOL,
+            FILE_APPEND | LOCK_EX
+        );
+
+        Flight::json([
+            'status' => 'error',
+            'message' => 'Login failed.'
+        ], 500);
+    }
+});
+
+
 
 // GET /test-db
 Flight::route('GET /test-db', function () {
@@ -137,9 +339,15 @@ Flight::route('GET /test-db', function () {
 // WEATHER API ROUTE
 // ==========================================
 
+
 // GET /weather?city=Sarajevo
 Flight::route('GET /weather', function () {
     $city = Flight::request()->query->city;
+    $logDirectory = __DIR__ . '/logs';
+
+    if (!is_dir($logDirectory)) {
+        mkdir($logDirectory, 0775, true);
+    }
 
     if (empty($city)) {
         Flight::json([
@@ -151,6 +359,21 @@ Flight::route('GET /weather', function () {
 
     try {
         $weather = Flight::weather_service()->getCurrentWeather($city);
+
+        $logData = [
+            'timestamp' => date('Y-m-d H:i:s'),
+            'method' => 'GET',
+            'route' => '/weather',
+            'city' => $city,
+            'status' => 200,
+            'message' => 'External weather API call successful.'
+        ];
+
+        file_put_contents(
+            $logDirectory . '/info.log',
+            json_encode($logData, JSON_UNESCAPED_SLASHES) . PHP_EOL,
+            FILE_APPEND | LOCK_EX
+        );
 
         Flight::json([
             'status' => 'success',
@@ -164,6 +387,21 @@ Flight::route('GET /weather', function () {
         ], 400);
 
     } catch (Throwable $e) {
+        $logData = [
+            'timestamp' => date('Y-m-d H:i:s'),
+            'method' => 'GET',
+            'route' => '/weather',
+            'city' => $city,
+            'status' => 502,
+            'message' => 'External weather API call failed.'
+        ];
+
+        file_put_contents(
+            $logDirectory . '/error.log',
+            json_encode($logData, JSON_UNESCAPED_SLASHES) . PHP_EOL,
+            FILE_APPEND | LOCK_EX
+        );
+
         error_log('Weather API error: ' . $e->getMessage());
 
         Flight::json([
@@ -172,6 +410,7 @@ Flight::route('GET /weather', function () {
         ], 502);
     }
 });
+
 
 // ==========================================
 // USERS CRUD ROUTES
@@ -185,7 +424,8 @@ Flight::route('GET /users', function () {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class)
+  ->addMiddleware(new RoleMiddleware(['admin']));
 
 // GET /users/@id
 Flight::route('GET /users/@id', function ($id) {
@@ -211,7 +451,8 @@ Flight::route('POST /users', function () {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class)
+  ->addMiddleware(new RoleMiddleware(['admin']));
 
 // PUT /users/@id
 Flight::route('PUT /users/@id', function ($id) {
@@ -227,7 +468,8 @@ Flight::route('PUT /users/@id', function ($id) {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class)
+  ->addMiddleware(new RoleMiddleware(['admin']));
 
 // DELETE /users/@id
 Flight::route('DELETE /users/@id', function ($id) {
@@ -241,7 +483,8 @@ Flight::route('DELETE /users/@id', function ($id) {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class)
+  ->addMiddleware(new RoleMiddleware(['admin']));
 
 // ==========================================
 // VENUES CRUD ROUTES
@@ -255,7 +498,7 @@ Flight::route('GET /venues', function () {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class);
 
 // GET /venues/location/@location
 Flight::route('GET /venues/location/@location', function ($location) {
@@ -265,7 +508,7 @@ Flight::route('GET /venues/location/@location', function ($location) {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class);
 
 // GET /venues/@id
 Flight::route('GET /venues/@id', function ($id) {
@@ -275,7 +518,7 @@ Flight::route('GET /venues/@id', function ($id) {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class);
 
 // POST /venues
 Flight::route('POST /venues', function () {
@@ -291,7 +534,8 @@ Flight::route('POST /venues', function () {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class)
+  ->addMiddleware(new RoleMiddleware(['admin']));
 
 // PUT /venues/@id
 Flight::route('PUT /venues/@id', function ($id) {
@@ -307,7 +551,8 @@ Flight::route('PUT /venues/@id', function ($id) {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class)
+  ->addMiddleware(new RoleMiddleware(['admin']));
 
 // DELETE /venues/@id
 Flight::route('DELETE /venues/@id', function ($id) {
@@ -321,7 +566,8 @@ Flight::route('DELETE /venues/@id', function ($id) {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class)
+  ->addMiddleware(new RoleMiddleware(['admin']));
 
 // ==========================================
 // GAMES CRUD ROUTES
@@ -335,7 +581,7 @@ Flight::route('GET /games', function () {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class);
 
 // GET /games/venue/@venue_id
 Flight::route('GET /games/venue/@venue_id', function ($venue_id) {
@@ -345,7 +591,7 @@ Flight::route('GET /games/venue/@venue_id', function ($venue_id) {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class);
 
 // GET /games/creator/@creator_id
 Flight::route('GET /games/creator/@creator_id', function ($creator_id) {
@@ -355,7 +601,7 @@ Flight::route('GET /games/creator/@creator_id', function ($creator_id) {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class);
 
 // GET /games/@id
 Flight::route('GET /games/@id', function ($id) {
@@ -365,7 +611,7 @@ Flight::route('GET /games/@id', function ($id) {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class);
 
 // POST /games
 Flight::route('POST /games', function () {
@@ -381,7 +627,7 @@ Flight::route('POST /games', function () {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class);
 
 // PUT /games/@id
 Flight::route('PUT /games/@id', function ($id) {
@@ -397,7 +643,8 @@ Flight::route('PUT /games/@id', function ($id) {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class)
+  ->addMiddleware(new RoleMiddleware(['admin']));
 
 // DELETE /games/@id
 Flight::route('DELETE /games/@id', function ($id) {
@@ -411,7 +658,32 @@ Flight::route('DELETE /games/@id', function ($id) {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class)
+  ->addMiddleware(new RoleMiddleware(['admin']));
+
+function requireReservationOwnerOrAdmin(array $reservation): void
+{
+    $user = Flight::get('user');
+
+    if (!$user) {
+        Flight::jsonHalt([
+            'status' => 'error',
+            'message' => 'Authentication required.'
+        ], 401);
+        return;
+    }
+
+    $isAdmin = $user['role'] === 'admin';
+    $isOwner = (int) $user['id'] === (int) $reservation['user_id'];
+
+    if (!$isAdmin && !$isOwner) {
+        Flight::jsonHalt([
+            'status' => 'error',
+            'message' => 'You do not have permission to access this reservation.'
+        ], 403);
+        return;
+    }
+}
 
 // ==========================================
 // RESERVATIONS CRUD ROUTES
@@ -425,17 +697,33 @@ Flight::route('GET /reservations', function () {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class)
+  ->addMiddleware(new RoleMiddleware(['admin']));
 
 // GET /reservations/user/@user_id
 Flight::route('GET /reservations/user/@user_id', function ($user_id) {
     try {
-        $reservations = Flight::reservation_service()->getByUserId((int) $user_id);
+        $currentUser = Flight::get('user');
+        $requestedUserId = (int) $user_id;
+
+        if (
+            $currentUser['role'] !== 'admin' &&
+            (int) $currentUser['id'] !== $requestedUserId
+        ) {
+            Flight::halt(403, json_encode([
+                'status' => 'error',
+                'message' => 'You can only view your own reservations.'
+            ]));
+            return;
+        }
+
+        $reservations = Flight::reservation_service()->getByUserId($requestedUserId);
         Flight::json($reservations, 200);
+
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class);
 
 // GET /reservations/venue/@venue_id
 Flight::route('GET /reservations/venue/@venue_id', function ($venue_id) {
@@ -445,22 +733,32 @@ Flight::route('GET /reservations/venue/@venue_id', function ($venue_id) {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class)
+  ->addMiddleware(new RoleMiddleware(['admin']));
 
 // GET /reservations/@id
 Flight::route('GET /reservations/@id', function ($id) {
     try {
         $reservation = Flight::reservation_service()->getById((int) $id);
+
+        requireReservationOwnerOrAdmin($reservation);
+
         Flight::json($reservation, 200);
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
-
+})->addMiddleware(AuthMiddleware::class);
 // POST /reservations
 Flight::route('POST /reservations', function () {
     try {
         $data = getRequestData();
+        $currentUser = Flight::get('user');
+
+        // Force regular users to create reservations for themselves
+        if ($currentUser['role'] !== 'admin') {
+            $data['user_id'] = (int) $currentUser['id'];
+        }
+
         $reservation = Flight::reservation_service()->create($data);
 
         Flight::json([
@@ -468,46 +766,87 @@ Flight::route('POST /reservations', function () {
             'message' => 'Reservation created successfully.',
             'data' => $reservation
         ], 201);
+
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class);
 
 // PUT /reservations/@id
 Flight::route('PUT /reservations/@id', function ($id) {
     try {
+        $service = Flight::reservation_service();
+        $currentUser = Flight::get('user');
+
+        $existing = $service->getById((int) $id);
+
+        $isAdmin = $currentUser['role'] === 'admin';
+        $isOwner = (int) $currentUser['id'] === (int) $existing['user_id'];
+
+        if (!$isAdmin && !$isOwner) {
+            Flight::halt(403, json_encode([
+                'status' => 'error',
+                'message' => 'You do not have permission to update this reservation.'
+            ]));
+            return;
+        }
+
         $data = getRequestData();
-        $reservation = Flight::reservation_service()->update((int) $id, $data);
+
+        if (!$isAdmin) {
+            unset($data['user_id']);
+        }
+
+        $reservation = $service->update((int) $id, $data);
 
         Flight::json([
             'status' => 'success',
             'message' => 'Reservation updated successfully.',
             'data' => $reservation
         ], 200);
+
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class);
 
 // DELETE /reservations/@id
 Flight::route('DELETE /reservations/@id', function ($id) {
     try {
-        Flight::reservation_service()->delete((int) $id);
+        $service = Flight::reservation_service();
+        $currentUser = Flight::get('user');
+
+        $existing = $service->getById((int) $id);
+
+        $isAdmin = $currentUser['role'] === 'admin';
+        $isOwner = (int) $currentUser['id'] === (int) $existing['user_id'];
+
+        if (!$isAdmin && !$isOwner) {
+            Flight::halt(403, json_encode([
+                'status' => 'error',
+                'message' => 'You do not have permission to delete this reservation.'
+            ]));
+            return;
+        }
+
+        $service->delete((int) $id);
 
         Flight::json([
             'status' => 'success',
             'message' => 'Reservation deleted successfully.'
         ], 200);
+
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class);
+
 
 // ==========================================
 // REVIEWS CRUD ROUTES
 // ==========================================
 
-// GET /reviews
+// GET /reviews - authenticated users can view reviews
 Flight::route('GET /reviews', function () {
     try {
         $reviews = Flight::review_service()->getAll();
@@ -515,7 +854,7 @@ Flight::route('GET /reviews', function () {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class);
 
 // GET /reviews/venue/@venue_id
 Flight::route('GET /reviews/venue/@venue_id', function ($venue_id) {
@@ -525,32 +864,65 @@ Flight::route('GET /reviews/venue/@venue_id', function ($venue_id) {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class);
 
 // GET /reviews/user/@user_id
 Flight::route('GET /reviews/user/@user_id', function ($user_id) {
     try {
-        $reviews = Flight::review_service()->getByUserId((int) $user_id);
+        $currentUser = Flight::get('user');
+        $requestedUserId = (int) $user_id;
+
+        if (
+            $currentUser['role'] !== 'admin' &&
+            (int) $currentUser['id'] !== $requestedUserId
+        ) {
+            Flight::halt(403, json_encode([
+                'status' => 'error',
+                'message' => 'You can only view your own reviews.'
+            ]));
+            return;
+        }
+
+        $reviews = Flight::review_service()->getByUserId($requestedUserId);
         Flight::json($reviews, 200);
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class);
 
 // GET /reviews/@id
 Flight::route('GET /reviews/@id', function ($id) {
     try {
+        $currentUser = Flight::get('user');
         $review = Flight::review_service()->getById((int) $id);
+
+        $isAdmin = $currentUser['role'] === 'admin';
+        $isOwner = (int) $currentUser['id'] === (int) $review['user_id'];
+
+        if (!$isAdmin && !$isOwner) {
+            Flight::halt(403, json_encode([
+                'status' => 'error',
+                'message' => 'You do not have permission to access this review.'
+            ]));
+            return;
+        }
+
         Flight::json($review, 200);
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class);
 
 // POST /reviews
 Flight::route('POST /reviews', function () {
     try {
         $data = getRequestData();
+        $currentUser = Flight::get('user');
+
+        if ($currentUser['role'] !== 'admin') {
+            $data['user_id'] = (int) $currentUser['id'];
+        }
+
         $review = Flight::review_service()->create($data);
 
         Flight::json([
@@ -561,13 +933,33 @@ Flight::route('POST /reviews', function () {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class);
 
 // PUT /reviews/@id
 Flight::route('PUT /reviews/@id', function ($id) {
     try {
+        $service = Flight::review_service();
+        $currentUser = Flight::get('user');
+        $existing = $service->getById((int) $id);
+
+        $isAdmin = $currentUser['role'] === 'admin';
+        $isOwner = (int) $currentUser['id'] === (int) $existing['user_id'];
+
+        if (!$isAdmin && !$isOwner) {
+            Flight::halt(403, json_encode([
+                'status' => 'error',
+                'message' => 'You do not have permission to update this review.'
+            ]));
+            return;
+        }
+
         $data = getRequestData();
-        $review = Flight::review_service()->update((int) $id, $data);
+
+        if (!$isAdmin) {
+            unset($data['user_id']);
+        }
+
+        $review = $service->update((int) $id, $data);
 
         Flight::json([
             'status' => 'success',
@@ -577,12 +969,27 @@ Flight::route('PUT /reviews/@id', function ($id) {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class);
 
 // DELETE /reviews/@id
 Flight::route('DELETE /reviews/@id', function ($id) {
     try {
-        Flight::review_service()->delete((int) $id);
+        $service = Flight::review_service();
+        $currentUser = Flight::get('user');
+        $existing = $service->getById((int) $id);
+
+        $isAdmin = $currentUser['role'] === 'admin';
+        $isOwner = (int) $currentUser['id'] === (int) $existing['user_id'];
+
+        if (!$isAdmin && !$isOwner) {
+            Flight::halt(403, json_encode([
+                'status' => 'error',
+                'message' => 'You do not have permission to delete this review.'
+            ]));
+            return;
+        }
+
+        $service->delete((int) $id);
 
         Flight::json([
             'status' => 'success',
@@ -591,10 +998,196 @@ Flight::route('DELETE /reviews/@id', function ($id) {
     } catch (Throwable $e) {
         handleApiError($e);
     }
-});
+})->addMiddleware(AuthMiddleware::class);
+
 
 // ==========================================
+// GAME PARTICIPANTS CRUD ROUTES
+// ==========================================
+
+// GET /game-participants
+Flight::route('GET /game-participants', function () {
+    try {
+        $participants = Flight::game_participant_service()->getAll();
+        Flight::json($participants, 200);
+    } catch (Throwable $e) {
+        handleApiError($e);
+    }
+})->addMiddleware(AuthMiddleware::class);
+
+
+// GET /game-participants/game/@game_id
+Flight::route('GET /game-participants/game/@game_id', function ($game_id) {
+    try {
+        $participants = Flight::game_participant_service()
+            ->getByGameId((int) $game_id);
+
+        Flight::json($participants, 200);
+    } catch (Throwable $e) {
+        handleApiError($e);
+    }
+})->addMiddleware(AuthMiddleware::class);
+
+
+// GET /game-participants/user/@user_id
+Flight::route('GET /game-participants/user/@user_id', function ($user_id) {
+    try {
+        $currentUser = Flight::get('user');
+        $requestedUserId = (int) $user_id;
+
+        if (
+            $currentUser['role'] !== 'admin' &&
+            (int) $currentUser['id'] !== $requestedUserId
+        ) {
+            Flight::halt(403, json_encode([
+                'status' => 'error',
+                'message' => 'You can only view your own participations.'
+            ]));
+            return;
+        }
+
+        $participants = Flight::game_participant_service()
+            ->getByUserId($requestedUserId);
+
+        Flight::json($participants, 200);
+    } catch (Throwable $e) {
+        handleApiError($e);
+    }
+})->addMiddleware(AuthMiddleware::class);
+
+
+// GET /game-participants/@id
+Flight::route('GET /game-participants/@id', function ($id) {
+    try {
+        $currentUser = Flight::get('user');
+
+        $participant = Flight::game_participant_service()
+            ->getById((int) $id);
+
+        $isAdmin = $currentUser['role'] === 'admin';
+        $isOwner = (int) $currentUser['id'] === (int) $participant['user_id'];
+
+        if (!$isAdmin && !$isOwner) {
+            Flight::halt(403, json_encode([
+                'status' => 'error',
+                'message' => 'You do not have permission to access this participation.'
+            ]));
+            return;
+        }
+
+        Flight::json($participant, 200);
+    } catch (Throwable $e) {
+        handleApiError($e);
+    }
+})->addMiddleware(AuthMiddleware::class);
+
+
+// POST /game-participants
+Flight::route('POST /game-participants', function () {
+    try {
+        $data = getRequestData();
+        $currentUser = Flight::get('user');
+
+        if ($currentUser['role'] !== 'admin') {
+            $data['user_id'] = (int) $currentUser['id'];
+        }
+
+        $participant = Flight::game_participant_service()->create($data);
+
+        Flight::json([
+            'status' => 'success',
+            'message' => 'User joined the game successfully.',
+            'data' => $participant
+        ], 201);
+    } catch (Throwable $e) {
+        handleApiError($e);
+    }
+})->addMiddleware(AuthMiddleware::class);
+
+
+// PUT /game-participants/@id
+Flight::route('PUT /game-participants/@id', function ($id) {
+    try {
+        $data = getRequestData();
+
+        $participant = Flight::game_participant_service()
+            ->update((int) $id, $data);
+
+        Flight::json([
+            'status' => 'success',
+            'message' => 'Participation updated successfully.',
+            'data' => $participant
+        ], 200);
+    } catch (Throwable $e) {
+        handleApiError($e);
+    }
+})->addMiddleware(AuthMiddleware::class)
+  ->addMiddleware(new RoleMiddleware(['admin']));
+
+
+// DELETE /game-participants/@id
+Flight::route('DELETE /game-participants/@id', function ($id) {
+    try {
+        $currentUser = Flight::get('user');
+
+        $service = Flight::game_participant_service();
+        $participant = $service->getById((int) $id);
+
+        $isAdmin = $currentUser['role'] === 'admin';
+        $isOwner = (int) $currentUser['id'] === (int) $participant['user_id'];
+
+        if (!$isAdmin && !$isOwner) {
+            Flight::halt(403, json_encode([
+                'status' => 'error',
+                'message' => 'You do not have permission to remove this participation.'
+            ]));
+            return;
+        }
+
+        $service->delete((int) $id);
+
+        Flight::json([
+            'status' => 'success',
+            'message' => 'Participation deleted successfully.'
+        ], 200);
+    } catch (Throwable $e) {
+        handleApiError($e);
+    }
+})->addMiddleware(AuthMiddleware::class);
+
+$loggingMiddleware = new LoggingMiddleware();
+
+Flight::set('logging_middleware', $loggingMiddleware);
+
+Flight::before('start', function () use ($loggingMiddleware) {
+    $loggingMiddleware->before([]);
+});
+
+Flight::after('start', function () use ($loggingMiddleware) {
+    $loggingMiddleware->after([]);
+});
+
+Flight::map('error', function (Throwable $e) use ($loggingMiddleware) {
+    $request = Flight::request();
+
+    $loggingMiddleware->logError(
+        'Unhandled application exception.',
+        [
+            'method' => $request->method,
+            'route' => $request->url,
+            'exception' => get_class($e)
+        ]
+    );
+
+    Flight::json([
+        'status' => 'error',
+        'message' => 'Internal server error.'
+    ], 500);
+
+    Flight::response()->send();
+});
 // START FLIGHTPHP
 // ==========================================
 
 Flight::start();
+

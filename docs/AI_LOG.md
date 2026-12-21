@@ -49,3 +49,29 @@ AI Errors and Corrections
 Verification
 
 I tested API endpoints, Swagger documentation, venue CRUD operations, and confirmed that weather data was displayed correctly in the frontend.
+
+Milestone 4
+
+Tool: ChatGPT
+
+ChatGPT was used as a supplementary development assistant for JWT authentication, authorization middleware, role-based access control, request logging, and frontend integration with protected API endpoints.
+
+Examples of prompts:
+
+"Help me implement JWT authentication using Firebase PHP-JWT and FlightPHP."
+
+"How should I implement middleware to protect API routes based on user roles?"
+
+"Help me implement owner and admin authorization checks for reservations."
+
+"Help me connect the frontend login, registration, games, and reservations features to the backend API."
+
+AI Errors and Corrections
+
+1. Reservation authorization: During code review, an initial implementation of the GET reservation-by-ID route did not check whether the authenticated user owned the reservation or was an administrator. The route was updated to enforce the owner/admin check. Testing with an ordinary user confirmed that access to another user's reservation was denied with HTTP 403.
+
+2. Configuration template: The JWT secret placeholder in config.example.php was not suitable as a reusable configuration example. It was corrected to CHANGE_THIS_TO_A_LONG_RANDOM_SECRET. The real local configuration file remains excluded from Git.
+
+Verification
+
+I tested registration and login, protected API routes, role-based access restrictions, administrator operations, reservation ownership checks, game participant operations, and review operations. Game participant tests passed 8/8, and 9 review checks were performed. I also verified that the local configuration file and log files are ignored by Git. PHP syntax checks were performed on the relevant backend files.

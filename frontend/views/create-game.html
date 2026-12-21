@@ -1,61 +1,43 @@
 <section class="section">
-
     <div class="container">
 
         <div class="section-header">
             <span class="section-label">ORGANIZE A MATCH</span>
-
             <h2>Create a Game</h2>
-
-            <p>
-                Set up a football game and let other players
-                join your team.
-            </p>
+            <p>Set up a football game and let other players join your team.</p>
         </div>
 
         <div class="venue-card">
-
             <div class="venue-info">
 
                 <form id="create-game-form">
 
                     <div class="form-group">
-                        <label for="game-venue">Football Venue</label>
+                        <label for="game-name">Game Name</label>
+                        <input type="text" id="game-name" required
+                               placeholder="e.g. Sunday Football Match">
+                    </div>
 
-                        <select id="game-venue" name="venue" required>
-                            <option value="">Select a venue</option>
-                            <option value="FIS">FIS</option>
-                            <option value="Goran Čengić">Goran Čengić</option>
-                            <option value="TC Arena">TC Arena</option>
+                    <div class="form-group">
+                        <label for="game-venue">Football Venue</label>
+                        <select id="game-venue" required>
+                            <option value="">Loading venues...</option>
                         </select>
                     </div>
 
                     <div class="form-group">
                         <label for="game-date">Game Date</label>
-
-                        <input
-                            type="date"
-                            id="game-date"
-                            name="date"
-                            required
-                        >
+                        <input type="date" id="game-date" required>
                     </div>
 
                     <div class="form-group">
                         <label for="game-time">Game Time</label>
-
-                        <input
-                            type="time"
-                            id="game-time"
-                            name="time"
-                            required
-                        >
+                        <input type="time" id="game-time" required>
                     </div>
 
                     <div class="form-group">
                         <label for="game-players">Maximum Number of Players</label>
-
-                        <select id="game-players" name="players" required>
+                        <select id="game-players" required>
                             <option value="10">10 players</option>
                             <option value="12">12 players</option>
                             <option value="14">14 players</option>
@@ -64,14 +46,18 @@
                     </div>
 
                     <div class="form-group">
-                        <label for="game-description">Additional Information</label>
+                        <label for="game-skill">Skill Level</label>
+                        <select id="game-skill">
+                            <option value="Beginner">Beginner</option>
+                            <option value="Intermediate" selected>Intermediate</option>
+                            <option value="Advanced">Advanced</option>
+                        </select>
+                    </div>
 
-                        <textarea
-                            id="game-description"
-                            name="description"
-                            rows="4"
-                            placeholder="Add any details about the game..."
-                        ></textarea>
+                    <div class="form-group">
+                        <label for="game-description">Additional Information</label>
+                        <textarea id="game-description" rows="4"
+                                  placeholder="Add any details about the game..."></textarea>
                     </div>
 
                     <button type="submit" class="btn btn-primary">
@@ -83,15 +69,11 @@
                 <p id="create-game-message" aria-live="polite"></p>
 
             </div>
-
         </div>
 
         <div class="hero-buttons">
-            <a href="#games" class="btn btn-outline">
-                Back to Games
-            </a>
+            <a href="#games" class="btn btn-outline">Back to Games</a>
         </div>
 
     </div>
-
 </section>

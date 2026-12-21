@@ -95,3 +95,34 @@ termin.ba/
 - Keep documentation consistent with the actual implementation.
 - Run PHP syntax checks and relevant database tests before submitting changes.
 - Submit each milestone on its designated Git branch and follow the repository's pull request and review requirements.
+## Authentication and Authorization Guidelines
+
+- Use JWT for user authentication.
+- Passwords must be securely hashed using PHP password hashing functions.
+- JWT tokens must be sent from the frontend using the Authorization: Bearer header.
+- Use AuthMiddleware to verify JWT tokens on all protected routes.
+- Use RoleMiddleware for reusable role-based access control.
+- Administrators can manage all entities, while regular users have restricted permissions.
+- Always verify resource ownership when users access or modify their own resources.
+- Return appropriate HTTP status codes, especially 401 for unauthenticated requests and 403 for unauthorized actions.
+
+## Middleware and Logging Guidelines
+
+- Keep middleware reusable and register it through FlightPHP.
+- Use LoggingMiddleware to record incoming requests.
+- Store informational logs in backend/logs/info.log.
+- Store errors in backend/logs/error.log.
+- Log relevant authentication events, rejected requests, and external API failures.
+- Never log passwords, JWT tokens, database credentials, or other secrets.
+- Error responses must not expose stack traces, SQL queries, or internal file paths.
+
+## Frontend Integration Guidelines
+
+- Connect frontend functionality to backend REST API endpoints using AJAX or fetch.
+- Do not use hard-coded entity data when the data should come from the database.
+- Send the JWT token with every authenticated API request.
+- Redirect unauthenticated users to the login page when the backend returns HTTP 401.
+- Display clear and user-friendly messages when the backend returns HTTP 403.
+- Refresh displayed data after successful create, update, or delete operations.
+- Reflect user roles in the interface while keeping backend authorization as the actual security boundary.
+- Keep the external API feature accessible through the frontend.
